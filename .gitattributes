@@ -1,0 +1,4 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+Assets/Models/wizard.fbx filter=lfs diff=lfs merge=lfs -text
+Assets/Animations/WizardAni/Ch40_nonPBR@Pointing.fbx filter=lfs diff=lfs merge=lfs -text
