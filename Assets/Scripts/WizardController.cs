@@ -57,6 +57,12 @@ public class WizardController : MonoBehaviour
         normalCameraNearClip = viewCamera.nearClipPlane;
         restingHeight = stick.transform.position.y;
 
+        if (!animator.isHuman)
+        {
+            Debug.LogWarning("The wizard needs a valid Humanoid avatar for stick IK.", this);
+            return;
+        }
+
         shoulder = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
         Transform elbow = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
         hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
@@ -72,18 +78,37 @@ public class WizardController : MonoBehaviour
         palmOffset = knuckles * 0.9f - palmBasis * Vector3.right * (halfWidth.x + FingerPad);
 
         // Bind the existing targets in wrist space so the fingers and stick follow the same IK pose.
-        PlaceFingerTarget(thumb, halfWidth, -55f);
-        PlaceFingerTarget(indexFinger, halfWidth, 115f);
-        PlaceFingerTarget(middleFinger, halfWidth, 130f);
-        PlaceFingerTarget(ringFinger, halfWidth, 120f);
-        PlaceFingerTarget(pinkyFinger, halfWidth, 105f);
+        PlaceFingerTarget(thumb, HumanBodyBones.RightThumbProximal, HumanBodyBones.RightThumbDistal, halfWidth, -55f);
+        PlaceFingerTarget(indexFinger, HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexDistal, halfWidth, 115f);
+        PlaceFingerTarget(middleFinger, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleDistal, halfWidth, 130f);
+        PlaceFingerTarget(ringFinger, HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingDistal, halfWidth, 120f);
+        PlaceFingerTarget(pinkyFinger, HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleDistal, halfWidth, 105f);
         SetFingerWeight(0f);
-        fingerRigBuilder.enabled = true;
+        if (fingerRigBuilder)
+            fingerRigBuilder.enabled = true;
     }
 
-    private void PlaceFingerTarget(ChainIKConstraint finger, Vector2 halfWidth, float angle)
+    private void PlaceFingerTarget(
+        ChainIKConstraint finger, HumanBodyBones proximalBone, HumanBodyBones distalBone, Vector2 halfWidth, float angle)
     {
+        if (!finger)
+            return;
+
         var data = finger.data;
+        Transform proximal = animator.GetBoneTransform(proximalBone);
+        Transform distal = animator.GetBoneTransform(distalBone);
+        if (!proximal || !distal || !data.target)
+        {
+            Debug.LogWarning($"Could not bind {proximalBone} for the stick grip.", this);
+            finger.weight = 0f;
+            return;
+        }
+
+        // Get the live humanoid bones so a model reimport cannot leave the chain bound to a stale prefab link.
+        data.root = proximal;
+        if (!data.tip || !data.tip.IsChildOf(distal))
+            data.tip = distal.childCount == 1 ? distal.GetChild(0) : distal;
+        finger.data = data;
         Vector3 root = Quaternion.Inverse(palmBasis) * (hand.InverseTransformPoint(data.root.position) - palmOffset);
         float radians = angle * Mathf.Deg2Rad;
         float x = Mathf.Cos(radians);
@@ -97,8 +122,14 @@ public class WizardController : MonoBehaviour
 
     private void SetFingerWeight(float weight)
     {
+        if (!fingerRigBuilder)
+            return;
+
         foreach (RigLayer layer in fingerRigBuilder.layers)
-            layer.rig.weight = weight;
+        {
+            if (layer.rig)
+                layer.rig.weight = weight;
+        }
     }
 
     private void OnEnable() => controls.Player.Enable();
@@ -163,6 +194,9 @@ public class WizardController : MonoBehaviour
 
     private bool TryStartReach()
     {
+        if (!hand || !shoulder)
+            return false;
+
         Vector3 toStick = Vector3.ProjectOnPlane(stick.transform.position - transform.position, Vector3.up);
         Quaternion facing = toStick.sqrMagnitude > 0.001f
             ? Quaternion.LookRotation(toStick) * Quaternion.Euler(0f, -38f, 0f)
@@ -198,6 +232,9 @@ public class WizardController : MonoBehaviour
 
     private void OnAnimatorIK()
     {
+        if (!hand || !shoulder)
+            return;
+
         float weight = grabState == GrabState.Reaching
             ? Mathf.SmoothStep(0f, 1f, reachProgress)
             : grabState == GrabState.Holding ? 1f : 0f;
@@ -237,7 +274,7 @@ public class WizardController : MonoBehaviour
         if (!viewCamera)
             return;
 
-        if (!showGripCloseUp)
+        if (!showGripCloseUp || !hand)
         {
             viewCamera.transform.SetPositionAndRotation(transform.position + cameraOffset, normalCameraRotation);
             viewCamera.fieldOfView = normalCameraFieldOfView;
